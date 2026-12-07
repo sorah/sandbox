@@ -1,0 +1,464 @@
+<title>re:Invent 2026 Timetable</title>
+<meta name="claude:viewport-fit-sides" content="cover">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&family=IBM+Plex+Mono:wght@500;600&display=swap">
+<style>
+/* VOICE work tool, used on the conference floor
+   IDEA a venue-by-venue departure board: one column group per hotel, walking north to south
+   PICTURE the timetable itself, scrolling both ways inside its own box with venue heads and time axis pinned
+   COLOUR white / near-black ground, ink, one colour per venue; reserved sessions are solid fills
+   TYPE Inter for everything, IBM Plex Mono for session codes and times
+   LAYOUT slim sticky bar (title, day tabs, view toggle), then the board filling the rest of the screen; list view on demand */
+:root{color-scheme:light dark;
+  --bg:light-dark(#ffffff,#0e1014);--surface:light-dark(#ffffff,#171a21);--ink:light-dark(#12151c,#e9ecf2);--mut:light-dark(#5a6170,#9aa2b3);
+  --line:light-dark(#e3e6ec,#262a34);--line2:light-dark(#c9ced8,#3a404d);--now:light-dark(#e0262f,#ff5a62);--on:light-dark(#ffffff,#0e1014);
+  --wynn:light-dark(#a3263a,#ff7d8e);--ven:light-dark(#a8730c,#f0b84a);--cf:light-dark(#1f5fbf,#7eaaff);--cp:light-dark(#6a45b8,#b49aff);
+  --mgm:light-dark(#1b7f47,#5fd08c);--mb:light-dark(#c4561b,#ff9a5c);--per:light-dark(#0e7490,#4cc9e0);--meal:light-dark(#4d9a2a,#8fd46a);--oth:light-dark(#5b6472,#a3abba);
+  --ppm:2.4;--lane:150px;--gut:52px}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+@media(min-width:900px){:root{--ppm:2.6;--lane:184px;--gut:64px}}
+*{box-sizing:border-box;min-width:0}
+html,body{height:100%}
+body{margin:0;background:var(--bg);color:var(--ink);font:14px/1.4 Inter,system-ui,sans-serif;overflow-x:clip;display:flex;flex-direction:column}
+body::before{content:"";position:fixed;inset:0 0 auto;height:env(safe-area-inset-top,0px);background:var(--bg);z-index:20}
+button{font:inherit;color:inherit;background:none;border:0;padding:0;cursor:pointer}
+button:focus-visible{outline:2px solid var(--cf);outline-offset:2px}
+.mono{font-family:"IBM Plex Mono",ui-monospace,Menlo,monospace}
+.top{flex:none;position:sticky;top:env(safe-area-inset-top,0px);z-index:10;background:var(--bg);border-bottom:1px solid var(--line);padding:10px max(16px,env(safe-area-inset-right,0px)) 10px max(16px,env(safe-area-inset-left,0px))}
+.bar{display:flex;flex-wrap:wrap;align-items:center;gap:8px 14px}
+h1{margin:0;font-size:19px;font-weight:800;letter-spacing:-.02em;white-space:nowrap}
+.sum{color:var(--mut);font-size:12.5px}
+.sp{flex:1}
+.seg{display:inline-flex;border:1px solid var(--line2);border-radius:8px;overflow:hidden;background:var(--surface)}
+.seg button{padding:6px 10px;font-size:13px;font-weight:700;white-space:nowrap;min-height:34px}
+.seg button+button{border-left:1px solid var(--line2)}
+.seg button[aria-pressed=true]{background:var(--ink);color:var(--bg)}
+.seg small{display:block;font-size:10.5px;font-weight:500;opacity:.75;line-height:1.1}
+.days{overflow-x:auto;max-width:100%;scrollbar-width:none}
+.days::-webkit-scrollbar{display:none}
+.nowbtn{border:1px solid var(--now);color:var(--now);border-radius:8px;padding:6px 10px;font-size:12.5px;font-weight:700;min-height:34px}
+.legend{display:flex;flex-wrap:wrap;gap:4px 12px;margin-top:8px;font-size:12px;color:var(--mut)}
+.legend span{display:inline-flex;align-items:center;gap:5px;white-space:nowrap}
+.legend i{width:12px;height:12px;border-radius:3px;border:2px solid var(--c);background:var(--surface)}
+.legend i.f{background:var(--c)}
+main{flex:1;min-height:0;display:flex;flex-direction:column}
+.scroller{flex:1;min-height:0;overflow:auto;overscroll-behavior:contain;-webkit-overflow-scrolling:touch}
+.grid{display:grid;width:max-content;min-width:100%;position:relative}
+.heads{position:sticky;top:0;z-index:4;display:grid;grid-column:1/-1;grid-template-columns:subgrid;background:var(--bg);border-bottom:1px solid var(--line2)}
+.corner{position:sticky;left:0;z-index:5;background:var(--bg)}
+.vh{padding:6px 8px 2px;font-weight:800;font-size:13px;color:var(--c);border-top:3px solid var(--c);white-space:nowrap;overflow:hidden;text-overflow:ellipsis}
+.vh span{font-weight:500;color:var(--mut);font-size:11.5px;margin-left:6px}
+.axis{position:sticky;left:0;z-index:3;background:var(--bg);border-right:1px solid var(--line)}
+.axis span{position:absolute;right:6px;transform:translateY(-50%);font-size:11px;color:var(--mut);white-space:nowrap}
+.axis span.h{color:var(--ink);font-weight:600}
+.lane{position:relative;border-left:1px solid var(--line)}
+.lane.first{border-left:1px solid var(--line2)}
+.hl{position:absolute;left:0;right:0;border-top:1px solid var(--line);pointer-events:none}
+.hl.half{border-top-style:dashed;opacity:.6}
+.card{position:absolute;left:3px;right:3px;border-radius:6px;border:1px solid color-mix(in srgb,var(--c) 45%,var(--line));border-left:4px solid var(--c);background:color-mix(in srgb,var(--c) 7%,var(--surface));padding:5px 7px;overflow:hidden;text-align:left;display:flex;flex-direction:column;gap:3px;z-index:1}
+.card:hover{border-color:var(--c)}
+.card .t{font-weight:700;font-size:13px;line-height:1.25;display:-webkit-box;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
+.card .m{font-size:11.5px;line-height:1.3;color:var(--mut);overflow-wrap:anywhere}
+.card .m b{font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:600;color:var(--c)}
+.card .m.when{font-family:"IBM Plex Mono",ui-monospace,monospace;color:var(--ink);white-space:nowrap}
+.card.res{background:var(--c);border-color:var(--c);color:var(--on)}
+.card.res .m,.card.res .m b,.card.res .m.when{color:var(--on)}
+.card.wait{border-style:dashed}
+.pill{display:inline-block;font-size:10.5px;font-weight:800;letter-spacing:.02em;border-radius:4px;padding:0 5px;vertical-align:1px;margin-right:4px;white-space:nowrap}
+.card.res .pill{background:var(--on);color:var(--c)}
+.pill.w{border:1px solid var(--c);color:var(--c)}
+.pill.tg{background:var(--ink);color:var(--bg)}
+.pill.bk{border:1px solid currentColor;color:var(--mut)}
+.card.res .pill.bk{background:none;color:var(--on)}
+.card.tgt{box-shadow:0 0 0 2px var(--ink);z-index:2}
+.card.bak{opacity:.5}
+.card.seen{opacity:.3;filter:grayscale(.7)}
+.pill.at{background:var(--meal);color:#fff}
+.card.res .pill.at{background:var(--on);color:var(--meal)}
+.attbtn{display:block;width:100%;min-height:40px;margin:6px 0 12px;border:1px solid var(--meal);color:var(--meal);border-radius:8px;font-weight:700;font-size:13px}
+.attbtn[aria-pressed=true]{background:var(--meal);color:#fff}
+.card.past{opacity:.45}
+.togg{border:1px solid var(--line2);border-radius:8px;padding:6px 10px;font-size:12.5px;font-weight:700;min-height:34px;white-space:nowrap;background:var(--surface)}
+.togg[aria-pressed=true]{background:var(--ink);color:var(--bg);border-color:var(--ink)}
+.flagseg{margin:10px 0 4px}
+.flagseg button{min-height:40px;padding:6px 14px}
+.bulk{display:block;width:100%;padding:9px 10px;border-radius:8px;background:var(--ink);color:var(--bg);font-weight:700;font-size:13px;margin-bottom:8px}
+.copy{display:flex;align-items:center;gap:8px;width:100%;margin:0 0 12px;padding:8px 10px;border:1px solid var(--line2);border-radius:8px;font-size:13px;text-align:left}
+.copy span{flex:1;overflow-wrap:anywhere}
+.copy b{flex:none;font-size:12px;color:var(--c)}
+.copybox{width:100%;font:13px Inter,system-ui,sans-serif;padding:8px 10px;border:1px solid var(--c);border-radius:8px;margin:-6px 0 12px;background:var(--surface);color:var(--ink)}
+.sync{color:var(--mut);font-size:12px;margin-top:14px}
+.card.live{box-shadow:0 0 0 2px var(--now)}
+.blk{position:absolute;left:0;right:0;pointer-events:none;border-block:1px dashed color-mix(in srgb,var(--per) 60%,transparent);background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--per) 16%,transparent) 0 8px,color-mix(in srgb,var(--per) 8%,transparent) 8px 16px)}
+.meal{position:absolute;left:0;right:0;pointer-events:none;background:color-mix(in srgb,var(--meal) 10%,transparent)}
+.mealtag{position:absolute;left:3px;font:600 10px/1.2 Inter,system-ui,sans-serif;color:var(--meal);white-space:nowrap}
+.slot.meal-row{background:color-mix(in srgb,var(--meal) 9%,transparent);margin-inline:-8px;padding-inline:8px;border-radius:6px}
+.slot .mealname{font:600 11.5px/1.3 Inter,system-ui,sans-serif;color:var(--meal);margin-top:4px}
+.legend i.m{background:color-mix(in srgb,var(--meal) 22%,var(--surface));border-color:transparent}
+.legend i.p{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--per) 30%,var(--surface)) 0 3px,var(--surface) 3px 6px);border:1px dashed var(--per)}
+.slot.blocked{background:repeating-linear-gradient(135deg,color-mix(in srgb,var(--per) 14%,transparent) 0 8px,color-mix(in srgb,var(--per) 6%,transparent) 8px 16px);margin-inline:-8px;padding-inline:8px;border-radius:6px}
+.slot .busy{font:600 11.5px/1.3 Inter,system-ui,sans-serif;color:var(--per);white-space:normal;max-width:9em;margin-top:4px}
+.nowline{position:absolute;left:0;right:0;border-top:2px solid var(--now);z-index:2;pointer-events:none}
+.nowtag{position:absolute;right:2px;transform:translateY(-50%);background:var(--now);color:#fff;font-size:10.5px;font-weight:700;padding:1px 4px;border-radius:3px;z-index:4}
+.list{padding:8px max(16px,env(safe-area-inset-right,0px)) 40px max(16px,env(safe-area-inset-left,0px));max-width:860px}
+.slot{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:10px;padding:10px 0;border-top:1px solid var(--line)}
+.slot>.when{font-family:"IBM Plex Mono",ui-monospace,monospace;font-weight:600;font-size:13px;padding-top:6px;white-space:nowrap}
+.slot>div{display:flex;flex-direction:column;gap:6px}
+.slot .card{position:static}
+.slot .card .t{-webkit-line-clamp:4}
+.empty{color:var(--mut);padding:40px 16px;text-align:center}
+.foot{color:var(--mut);font-size:12px;padding:10px 0 0}
+.scrim{position:fixed;inset:0;background:rgb(0 0 0/.4);z-index:30}
+.sheet{position:fixed;left:0;right:0;bottom:0;z-index:31;max-height:85dvh;overflow:auto;background:var(--surface);border-radius:14px 14px 0 0;border-top:6px solid var(--c);padding:16px max(16px,env(safe-area-inset-right,0px)) calc(20px + env(safe-area-inset-bottom,0px)) max(16px,env(safe-area-inset-left,0px));box-shadow:0 -8px 30px rgb(0 0 0/.25)}
+@media(min-width:900px){.sheet{left:auto;right:16px;bottom:16px;top:16px;width:440px;max-height:none;border-radius:14px}}
+.sheet h2{margin:4px 0 10px;font-size:20px;line-height:1.25;letter-spacing:-.01em;padding-right:40px}
+.sheet .x{position:absolute;top:10px;right:10px;width:40px;height:40px;font-size:22px;color:var(--mut)}
+.sheet dl{display:grid;grid-template-columns:max-content minmax(0,1fr);gap:4px 12px;margin:0 0 12px;font-size:13.5px}
+.sheet dt{color:var(--mut)}
+.sheet dd{margin:0}
+.sheet p{font-size:14.5px;line-height:1.6;margin:0 0 12px;white-space:pre-wrap}
+.sheet h3{font-size:13px;margin:14px 0 6px}
+.alt{display:block;width:100%;text-align:left;padding:8px 10px;border:1px solid var(--line2);border-radius:8px;margin-bottom:6px;font-size:13px}
+.alt b{font-family:"IBM Plex Mono",ui-monospace,monospace}
+.badge{display:inline-block;font-size:12px;font-weight:800;padding:2px 8px;border-radius:5px;background:var(--c);color:var(--on)}
+.badge.o{background:none;color:var(--c);border:1px solid var(--c)}
+@media(max-width:600px){h1{font-size:17px}.sum{display:none}.seg button{padding:6px 8px}}
+@media(prefers-reduced-motion:no-preference){.scroller{scroll-behavior:smooth}}
+</style>
+
+<div class="top" id="top">
+  <div class="bar">
+    <h1>re:Invent 2026</h1>
+    <span class="sum" id="sum"></span>
+    <span class="sp"></span>
+    <div class="seg" role="group" aria-label="View">
+      <button data-view="grid" aria-pressed="true">Grid</button>
+      <button data-view="list" aria-pressed="false">List</button>
+    </div>
+    <button class="togg" id="hidebak" aria-pressed="false">Hide backups</button>
+    <button class="nowbtn" id="nowbtn" hidden>Now</button>
+  </div>
+  <div class="bar" style="margin-top:8px">
+    <div class="seg days" id="days" role="group" aria-label="Day"></div>
+  </div>
+  <div class="legend" id="legend"></div>
+</div>
+<main id="main"><div class="empty">Loading sessions…</div></main>
+<div id="sheetwrap" hidden></div>
+
+<script>
+{
+const VENUES = [
+  ["Personal", "per"], ["Wynn/Encore", "wynn"], ["Venetian", "ven"], ["Caesars Forum", "cf"],
+  ["Caesars Palace", "cp"], ["MGM Grand", "mgm"], ["Mandalay Bay", "mb"],
+];
+const VORDER = Object.fromEntries(VENUES.map(([n], i) => [n, i]));
+const vcol = (v) => `var(--${(VENUES.find(([n]) => n === v) || [0, "oth"])[1]})`;
+const TZ = "America/Los_Angeles";
+const PT_OFFSET = -8 * 3600e3;
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const ptDate = (ms) => new Date(ms + PT_OFFSET).toISOString().slice(0, 10);
+const ptMin = (ms) => { const d = new Date(ms + PT_OFFSET); return d.getUTCHours() * 60 + d.getUTCMinutes(); };
+const clock = (ms) => new Date(ms).toLocaleTimeString("en-US", { timeZone: TZ, hour: "2-digit", minute: "2-digit", hour12: true });
+const hhmm = (m) => { const h = Math.floor(m / 60) % 24; return `${(h + 11) % 12 + 1}${h < 12 ? "a" : "p"}`; };
+const dayLabel = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { weekday: "short", timeZone: "UTC" });
+const dayNum = (d) => new Date(d + "T12:00:00Z").toLocaleDateString("en-US", { month: "short", day: "numeric", timeZone: "UTC" });
+const MEALS = [[7 * 60, 9 * 60, "Breakfast"], [11 * 60, 13 * 60, "Lunch"]];
+const mealAt = (m) => MEALS.find(([a, b]) => m >= a && m < b);
+const baseCode = (c) => c.replace(/-(R|SC)\d*$/, "");
+const place = (s) => s.status === "personal" ? s.room : [s.venue, ...s.room.split("|").map((x) => x.trim().replace(/^Level (\d+)$/, "$1F"))].filter(Boolean).join(", ");
+
+const state = { view: "grid", day: null, open: null, hideBak: false, flags: {}, attended: new Set(), flagsAt: 0 };
+let S = [], DAYS = [], snapshot = "";
+const FLAGS = new Set(["target", "backup"]);
+const cleanFlags = (f) => Object.fromEntries(Object.entries(f || {}).filter(([, v]) => FLAGS.has(v)));
+try {
+  state.view = localStorage.getItem("riv26.view") || "grid";
+  state.hideBak = localStorage.getItem("riv26.hideBak") === "1";
+  const saved = JSON.parse(localStorage.getItem("riv26.flags") || "null");
+  if (saved) { state.flags = cleanFlags(saved.flags); state.attended = new Set(saved.attended || []); state.flagsAt = saved.flagsAt || 0; }
+} catch {}
+const flagOf = (s) => state.flags[s.id] || "";
+const isAtt = (s) => s.attended || state.attended.has(s.id);
+const attElsewhere = (s) => !isAtt(s) && s.code && S.some((x) => x.id !== s.id && isAtt(x) && baseCode(x.code) === baseCode(s.code));
+const saveLocal = () => { try { localStorage.setItem("riv26.flags", JSON.stringify({ flags: state.flags, attended: [...state.attended], flagsAt: state.flagsAt })); } catch {} };
+const shown = (day) => S.filter((s) => s.date === day && !(state.hideBak && flagOf(s) === "backup"));
+
+let flagDoc = null, writing = false, dirty = false, syncText = "Flags are saved in this browser only.";
+async function pushRemote() {
+  if (!flagDoc) return;
+  if (writing) { dirty = true; return; }
+  writing = true;
+  try { await flagDoc.set({ flags: state.flags, attended: [...state.attended], updatedAt: state.flagsAt }); } catch {}
+  writing = false;
+  if (dirty) { dirty = false; pushRemote(); }
+}
+function setFlags(changes) {
+  for (const [id, f] of Object.entries(changes)) { if (f) state.flags[id] = f; else delete state.flags[id]; }
+  state.flagsAt = Date.now();
+  saveLocal();
+  pushRemote();
+  render();
+}
+function toggleAttended(id) {
+  if (state.attended.has(id)) state.attended.delete(id); else state.attended.add(id);
+  setFlags({});
+}
+
+const $ = (id) => document.getElementById(id);
+const main = $("main");
+
+function meta(s, compact) {
+  const f = flagOf(s);
+  const pill = (isAtt(s) ? `<span class="pill at">✓ ATTENDED</span>` : attElsewhere(s) ? `<span class="pill bk">SEEN</span>` : "")
+    + (f === "target" ? `<span class="pill tg">★ TARGET</span>` : f === "backup" ? `<span class="pill bk">BACKUP</span>` : "")
+    + (s.status === "reserved" ? `<span class="pill">RESERVED</span>` : s.status === "waitlisted" ? `<span class="pill w">WAITLIST</span>` : "");
+  const kind = s.code ? `<b>${esc(s.code)}</b> · ${esc(s.type)}` : `<b>${esc(s.type)}</b>`;
+  if (compact) return `<div class="m">${pill}${kind} · ${esc(clock(s.start))}</div>`;
+  return `<div class="m">${pill}${kind}</div>
+    ${place(s) ? `<div class="m">${esc(place(s))}</div>` : ""}
+    <div class="m when">${esc(clock(s.start))} – ${esc(clock(s.end))}</div>`;
+}
+function cardHTML(s, style, lines, compact, now) {
+  const cls = ["card", s.status === "reserved" ? "res" : "", s.status === "waitlisted" ? "wait" : "",
+    flagOf(s) === "target" ? "tgt" : flagOf(s) === "backup" ? "bak" : "", attElsewhere(s) ? "seen" : "", now >= s.end ? "past" : "", now >= s.start && now < s.end ? "live" : ""].join(" ");
+  return `<button class="${cls}" data-id="${esc(s.id)}" style="--c:${vcol(s.venue)};${style}">
+    <span class="t" style="-webkit-line-clamp:${lines}">${esc(s.title)}</span>${meta(s, compact)}</button>`;
+}
+
+function layout(day) {
+  const items = shown(day);
+  const groups = [];
+  for (const v of [...new Set(items.map((s) => s.venue))].sort((a, b) => (VORDER[a] ?? 99) - (VORDER[b] ?? 99) || a.localeCompare(b))) {
+    const lanes = [];
+    for (const s of items.filter((x) => x.venue === v).sort((a, b) => a.start - b.start || b.end - a.end)) {
+      let lane = lanes.find((l) => l.at(-1).end <= s.start);
+      if (!lane) lanes.push(lane = []);
+      lane.push(s);
+    }
+    groups.push({ venue: v, lanes });
+  }
+  return { items, groups };
+}
+
+function renderGrid(now) {
+  const { items, groups } = layout(state.day);
+  if (!items.length) { main.innerHTML = `<div class="empty">Nothing bookmarked on this day.</div>`; return; }
+  const ppm = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--ppm"));
+  const a0 = Math.floor(Math.min(...items.map((s) => ptMin(s.start))) / 60) * 60 - 15;
+  const a1 = Math.ceil(Math.max(...items.map((s) => ptMin(s.end) || 1440)) / 60) * 60 + 15;
+  const y = (m) => (m - a0) * ppm;
+  const H = y(a1);
+  const nLanes = groups.reduce((n, g) => n + g.lanes.length, 0);
+  let lines = "", axis = "";
+  for (let m = Math.ceil(a0 / 30) * 30; m <= a1; m += 30) {
+    lines += `<div class="hl ${m % 60 ? "half" : ""}" style="top:${y(m)}px"></div>`;
+    axis += `<span class="${m % 60 ? "" : "h"} mono" style="top:${y(m)}px">${m % 60 ? ":30" : hhmm(m)}</span>`;
+  }
+  let heads = `<div class="corner"></div>`, cols = "", col = 2;
+  for (const g of groups) {
+    const n = g.lanes.length, count = g.lanes.flat().length;
+    heads += `<div class="vh" style="--c:${vcol(g.venue)};grid-column:${col}/span ${n}">${esc(g.venue)}<span>${count}</span></div>`;
+    g.lanes.forEach((lane, i) => {
+      cols += `<div class="lane ${i ? "" : "first"}" style="grid-column:${col + i};grid-row:2;height:${H}px">${lines}${lane.map((s) => {
+        const top = y(ptMin(s.start)) + 1, h = Math.max(22, (s.end - s.start) / 60000 * ppm - 2);
+        const compact = h < 104;
+        const avail = h - (compact ? 28 : 66);
+        return cardHTML(s, `top:${top}px;height:${h}px`, Math.max(1, Math.floor(avail / 16.5)), compact, now);
+      }).join("")}</div>`;
+    });
+    col += n;
+  }
+  const today = ptDate(now) === state.day, nm = ptMin(now), showNow = today && nm >= a0 && nm <= a1;
+  const meals = MEALS.filter(([a, b]) => b > a0 && a < a1).map(([a, b]) => [Math.max(a, a0), Math.min(b, a1)]);
+  for (const [a, b, name] of MEALS) if (b > a0 && a < a1) axis += `<span class="mealtag" style="top:${y(Math.max(a, a0)) + 8}px">${name}</span>`;
+  const blocks = meals.map(([a, b]) => `<div class="meal" style="top:${y(a)}px;height:${(b - a) * ppm}px"></div>`).join("")
+    + items.filter((s) => s.status === "personal").map((s) =>
+    `<div class="blk" style="top:${y(ptMin(s.start))}px;height:${(s.end - s.start) / 60000 * ppm}px"></div>`).join("");
+  main.innerHTML = `<div class="scroller" id="scroller"><div class="grid" style="grid-template-columns:var(--gut) repeat(${nLanes},var(--lane))">
+    <div class="heads">${heads}</div>
+    <div style="grid-column:1/-1;grid-row:2;position:relative;height:${H}px">${blocks}</div>
+    <div class="axis" style="grid-column:1;grid-row:2;height:${H}px">${axis}${showNow ? `<span class="nowtag mono" style="top:${y(nm)}px">${esc(clock(now).replace(/ (AM|PM)/, ""))}</span>` : ""}</div>
+    ${cols}${showNow ? `<div class="nowline" id="nowline" style="grid-column:2/-1;grid-row:2;top:${y(nm)}px"></div>` : ""}
+  </div></div>`;
+  $("nowbtn").hidden = !showNow;
+}
+
+function renderList(now) {
+  const items = shown(state.day).sort((a, b) => a.start - b.start || (VORDER[a.venue] ?? 99) - (VORDER[b.venue] ?? 99));
+  if (!items.length) { main.innerHTML = `<div class="empty">Nothing bookmarked on this day.</div>`; return; }
+  const slots = [];
+  for (const s of items) { const l = slots.at(-1); if (l && l.start === s.start) l.items.push(s); else slots.push({ start: s.start, items: [s] }); }
+  const nowIdx = ptDate(now) === state.day ? slots.findIndex((sl) => sl.items.some((s) => now < s.end)) : -1;
+  const pers = items.filter((s) => s.status === "personal");
+  const busy = (sl) => sl.items.every((s) => s.status === "personal") ? null
+    : pers.find((p) => sl.start < p.end && sl.items.some((s) => s.end > p.start));
+  main.innerHTML = `<div class="scroller" id="scroller"><div class="list">${slots.map((sl, i) => { const b = busy(sl), meal = !b && mealAt(ptMin(sl.start)); return `
+    <div class="slot ${b ? "blocked" : meal ? "meal-row" : ""}" ${i === nowIdx ? 'id="nowline"' : ""}>
+      <div class="when">${esc(clock(sl.start))}${b ? `<div class="busy">Clashes with<br>${esc(b.title)}</div>` : meal ? `<div class="mealname">${meal[2]}</div>` : ""}</div>
+      <div>${sl.items.map((s) => cardHTML(s, "", 4, false, now)).join("")}</div>
+    </div>`; }).join("")}
+    <div class="foot">Catalog snapshot ${esc(snapshot)}. Times are Las Vegas (PT).</div></div></div>`;
+  $("nowbtn").hidden = nowIdx < 0;
+}
+
+function renderChrome() {
+  $("days").innerHTML = DAYS.map((d) => {
+    const ds = S.filter((s) => s.date === d);
+    const r = ds.filter((s) => s.status === "reserved").length, t = ds.filter((s) => flagOf(s) === "target").length;
+    return `<button data-day="${d}" aria-pressed="${d === state.day}">${dayLabel(d)} ${dayNum(d).split(" ")[1]}<small>${ds.length}${r ? ` · ${r} res` : ""}${t ? ` · ★${t}` : ""}</small></button>`;
+  }).join("");
+  for (const b of document.querySelectorAll("[data-view]")) b.setAttribute("aria-pressed", String(b.dataset.view === state.view));
+  const used = new Set(S.map((s) => s.venue));
+  $("legend").innerHTML = VENUES.filter(([n]) => used.has(n)).map(([n]) => `<span style="--c:${vcol(n)}"><i></i>${esc(n)}</span>`).join("")
+    + `<span style="--c:var(--ink)"><i class="f"></i>Reserved</span><span><i class="p"></i>Personal time</span><span><i class="m"></i>Meals</span><span><span class="pill tg">★ TARGET</span><span class="pill bk">BACKUP</span></span>`;
+  const r = S.filter((s) => s.status === "reserved").length, t = Object.keys(state.flags).filter((id) => state.flags[id] === "target").length;
+  const p = S.filter((s) => s.status === "personal").length;
+  $("sum").textContent = `${S.length - p} saved · ${r} reserved · ${p} personal · ${t} targets · PT`;
+  $("hidebak").setAttribute("aria-pressed", String(state.hideBak));
+}
+
+function render() {
+  const now = Date.now();
+  const sc = $("scroller"), key = state.view + state.day, pos = sc && main.dataset.key === key ? [sc.scrollLeft, sc.scrollTop] : null;
+  renderChrome();
+  (state.view === "grid" ? renderGrid : renderList)(now);
+  main.dataset.key = key;
+  if (pos && $("scroller")) $("scroller").scrollTo({ left: pos[0], top: pos[1], behavior: "instant" });
+  renderSheet();
+}
+
+function renderSheet() {
+  const w = $("sheetwrap");
+  const s = S.find((x) => x.id === state.open);
+  w.hidden = !s;
+  if (!s) { w.innerHTML = ""; return; }
+  const alts = s.code ? S.filter((x) => x.id !== s.id && baseCode(x.code) === baseCode(s.code)).sort((a, b) => a.start - b.start) : [];
+  const badge = s.status === "personal" ? `<span class="badge">Personal</span>` : s.status === "reserved" ? `<span class="badge">Reserved</span>` : s.status === "waitlisted" ? `<span class="badge o">Waitlisted</span>` : `<span class="badge o">Bookmarked</span>`;
+  w.innerHTML = `<div class="scrim" data-close></div>
+    <div class="sheet" role="dialog" aria-modal="true" aria-label="${esc(s.title)}" style="--c:${vcol(s.venue)}">
+      <button class="x" data-close aria-label="Close">×</button>
+      ${badge}
+      <h2>${esc(s.title)}</h2>
+      <div class="seg flagseg" role="group" aria-label="My flag">${[["target", "★ Target"], ["backup", "Backup"], ["", "None"]]
+        .map(([v, l]) => `<button data-flag="${v}" data-for="${esc(s.id)}" aria-pressed="${flagOf(s) === v}">${l}</button>`).join("")}</div>
+      ${s.attended ? `<button class="attbtn" aria-pressed="true" disabled>✓ Attended (from your re:Invent planner)</button>`
+        : `<button class="attbtn" data-att="${esc(s.id)}" aria-pressed="${isAtt(s)}">${isAtt(s) ? "✓ Attended · tap to undo" : "Mark as attended"}</button>`}
+      <dl>
+        ${s.code ? `<dt>Code</dt><dd class="mono">${esc(s.code)}</dd>` : ""}
+        <dt>Type</dt><dd>${esc(s.type)}${s.level ? ` · ${esc(s.level)}` : ""}</dd>
+        <dt>When</dt><dd>${esc(dayLabel(s.date))} ${esc(dayNum(s.date))}, ${esc(clock(s.start))} – ${esc(clock(s.end))}</dd>
+        ${place(s) ? `<dt>Where</dt><dd>${esc(place(s))}</dd>` : ""}
+        ${s.speakers.length ? `<dt>Speakers</dt><dd>${s.speakers.map(esc).join(", ")}</dd>` : ""}
+      </dl>
+      <button class="copy" data-copy="${esc(s.code ? `${s.code}: ${s.title}` : s.title)}"><span>${esc(s.code ? `${s.code}: ${s.title}` : s.title)}</span><b>Copy</b></button>
+      ${s.abstract ? `<p>${esc(s.abstract)}</p>` : ""}
+      ${alts.length ? `<h3>Other times you saved</h3>
+        <button class="bulk" data-bulk="${esc(s.id)}">★ Target this one, back up the other ${alts.length}</button>
+        ${alts.map((a) => `<button class="alt" data-id="${esc(a.id)}">${isAtt(a) ? `<span class="pill at">✓ ATTENDED</span>` : ""}${flagOf(a) === "target" ? `<span class="pill tg">★ TARGET</span>` : flagOf(a) === "backup" ? `<span class="pill bk">BACKUP</span>` : ""}<b>${esc(a.code)}</b> · ${esc(dayLabel(a.date))} ${esc(clock(a.start))} · ${esc(place(a))}${a.status === "reserved" ? " · Reserved" : ""}</button>`).join("")}` : ""}
+      <div class="sync">${esc(syncText)}</div>
+    </div>`;
+  w.querySelector(".x").focus();
+}
+
+function scrollToNow() {
+  const sc = $("scroller"), nl = $("nowline");
+  if (!sc || !nl) return;
+  const top = nl.getBoundingClientRect().top - sc.getBoundingClientRect().top + sc.scrollTop - sc.clientHeight * 0.25;
+  sc.scrollTo({ top: Math.max(0, top) });
+}
+function scrollToStart() {
+  const sc = $("scroller");
+  if (sc) sc.scrollTo({ top: 0, left: 0, behavior: "instant" });
+}
+
+document.addEventListener("click", (e) => {
+  const c = e.target.closest("[data-copy]");
+  if (c) {
+    const text = c.dataset.copy, label = c.querySelector("b");
+    new Promise((ok) => ok(navigator.clipboard.writeText(text))).then(() => { label.textContent = "Copied ✓"; setTimeout(() => { label.textContent = "Copy"; }, 1500); }).catch(() => {
+      label.textContent = "Select & copy below";
+      let box = c.nextElementSibling;
+      if (!box?.classList.contains("copybox")) { box = document.createElement("input"); box.className = "copybox"; box.readOnly = true; c.after(box); }
+      box.value = text;
+      box.focus();
+      box.select();
+    });
+    return;
+  }
+  const t = e.target.closest("[data-att],[data-flag],[data-bulk],[data-day],[data-view],[data-id],[data-close],#nowbtn,#hidebak");
+  if (!t) return;
+  if (t.dataset.att) toggleAttended(t.dataset.att);
+  else if (t.dataset.flag !== undefined) setFlags({ [t.dataset.for]: t.dataset.flag });
+  else if (t.dataset.bulk) {
+    const s = S.find((x) => x.id === t.dataset.bulk);
+    setFlags(Object.fromEntries(S.filter((x) => baseCode(x.code) === baseCode(s.code)).map((x) => [x.id, x.id === s.id ? "target" : "backup"])));
+  }
+  else if (t.id === "hidebak") { state.hideBak = !state.hideBak; try { localStorage.setItem("riv26.hideBak", state.hideBak ? "1" : "0"); } catch {} render(); }
+  else if (t.dataset.day) { state.day = t.dataset.day; history.replaceState(null, "", "#" + dayLabel(state.day).toLowerCase()); render(); scrollToStart(); if (ptDate(Date.now()) === state.day) scrollToNow(); }
+  else if (t.dataset.view) { state.view = t.dataset.view; try { localStorage.setItem("riv26.view", state.view); } catch {} render(); if (ptDate(Date.now()) === state.day) scrollToNow(); }
+  else if (t.dataset.close !== undefined) { state.open = null; renderSheet(); }
+  else if (t.id === "nowbtn") scrollToNow();
+  else if (t.dataset.id) {
+    const s = S.find((x) => x.id === t.dataset.id);
+    if (s && s.date !== state.day) { state.day = s.date; state.open = s.id; render(); }
+    else { state.open = t.dataset.id; renderSheet(); }
+  }
+});
+document.addEventListener("keydown", (e) => { if (e.key === "Escape" && state.open) { state.open = null; renderSheet(); } });
+
+function pickDay() {
+  const h = location.hash.slice(1).toLowerCase();
+  const byHash = DAYS.find((d) => dayLabel(d).toLowerCase() === h);
+  const today = ptDate(Date.now());
+  return byHash || (DAYS.includes(today) ? today : DAYS.find((d) => d > today) || DAYS[0]);
+}
+window.addEventListener("hashchange", () => { const d = pickDay(); if (d !== state.day) { state.day = d; render(); } });
+
+fetch("data.json").then((r) => { if (!r.ok) throw new Error(r.status); return r.json(); }).then((d) => {
+  S = d.sessions;
+  snapshot = new Date(d.snapshot).toLocaleString("en-US", { timeZone: TZ, month: "short", day: "numeric", hour: "2-digit", minute: "2-digit" }) + " PT";
+  DAYS = [...new Set(S.map((s) => s.date))].sort();
+  state.day = pickDay();
+  render();
+  requestAnimationFrame(scrollToNow);
+  let lastMin = Math.floor(Date.now() / 60000);
+  setInterval(() => {
+    const m = Math.floor(Date.now() / 60000);
+    if (m === lastMin || state.open) return;
+    lastMin = m;
+    render();
+  }, 15000);
+}).catch(() => { main.innerHTML = `<div class="empty">Could not load the session data.</div>`; });
+
+// Flags live in the viewer's private subtree so phone and laptop share them.
+(async () => {
+  if (!window.claude?.use) return;
+  const [db, user] = await Promise.all([claude.use("db"), claude.use("user")]);
+  if (!db || !user) return;
+  const uid = await user.id();
+  if (!uid) return;
+  const ref = db.collection("data/users/" + uid).doc("flags");
+  ref.onSnapshot((snap) => {
+    flagDoc = ref;
+    syncText = "Flags sync to your Claude account across devices.";
+    const d = snap.exists ? snap.data() : null;
+    const at = d?.updatedAt || 0;
+    if (at > state.flagsAt) {
+      state.flags = cleanFlags(d.flags);
+      state.attended = new Set(Array.isArray(d.attended) ? d.attended.filter((x) => typeof x === "string") : []);
+      state.flagsAt = at;
+      saveLocal();
+      if (S.length) render();
+    } else if (at < state.flagsAt) {
+      pushRemote();
+    }
+  }, () => {
+    flagDoc = null;
+    syncText = "Flags are saved in this browser only. Account sync is unavailable right now.";
+  });
+})();
+}
+</script>

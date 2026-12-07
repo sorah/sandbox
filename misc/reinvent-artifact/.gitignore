@@ -1,0 +1,5 @@
+# Raw exports from the re:Invent site and data derived from them stay out of git.
+/session-catalog.json
+/sessions.json
+/artifact/data.json
+/tmp/
